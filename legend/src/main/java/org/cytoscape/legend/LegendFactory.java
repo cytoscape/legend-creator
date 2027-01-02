@@ -118,7 +118,7 @@ public class LegendFactory {
 		Object pts = continFn.getAllPoints();
 		List<ContinuousMappingPoint<?, ?>> list = (List<ContinuousMappingPoint<?, ?>>) pts;
 		double minimum = Double.MAX_VALUE;
-		double maximum = Double.MIN_VALUE;
+		double maximum = -Double.MAX_VALUE;
 		for (ContinuousMappingPoint<?, ?> pt : list)
 		{
 			Double v = (Double) pt.getValue();
@@ -140,7 +140,7 @@ public class LegendFactory {
 		Object pts = continFn.getAllPoints();
 		List<ContinuousMappingPoint<?, ?>> list = (List<ContinuousMappingPoint<?, ?>>) pts;
 		double minimumY = Double.MAX_VALUE;
-		double maximumY = Double.MIN_VALUE;
+		double maximumY = -Double.MAX_VALUE;
 		for (ContinuousMappingPoint<?, ?> pt : list)
 		{
 			Double v = (Double) pt.getValue();
@@ -193,6 +193,36 @@ public class LegendFactory {
 		}
 		return pointlist;
 		
+	}
+
+	/*
+	 *  Find the value that the mapping gives for x.  The points are in the order of x.
+	 */
+	private static double interpolate(List<Point2D> pts, double x)
+	{
+		Point2D prev = pts.get(0);
+		for (Point2D pt : pts)
+		{
+			if (x <= pt.getX())
+			{
+				double dx = pt.getX() - prev.getX();
+				if (dx == 0) return pt.getY();
+				return prev.getY() + (x - prev.getX()) / dx * (pt.getY() - prev.getY());
+			}
+			prev = pt;
+		}
+		return prev.getY();
+	}
+
+	/*
+	 *  Format a label, with more decimals if the range is small (e.g. p-values)
+	 */
+	private static String formatValue(double val, double range, int minDecimals)
+	{
+		int decimals = minDecimals;
+		if (range > 0)
+			decimals = Math.max(minDecimals, 1 - (int) Math.floor(Math.log10(range)));
+		return String.format("%." + decimals + "f", val);
 	}
 
 	
@@ -477,7 +507,7 @@ public class LegendFactory {
 		GroupAnnotation group = createGroupWithHeader( title,  x,  y,  w,  h);
 		if (group == null) return null;
 		addBorderBox(group, x, y, w, h);
-		double minx = Double.MAX_VALUE, miny = Double.MAX_VALUE, maxx = Double.MIN_VALUE, maxy = Double.MIN_VALUE;
+		double minx = Double.MAX_VALUE, maxx = -Double.MAX_VALUE, maxy = -Double.MAX_VALUE;
 		GeneralPath path = new GeneralPath();
 		CyNetworkView networkView = controller.getNetworkView();
 
@@ -489,7 +519,6 @@ public class LegendFactory {
 				double X = pt.getX();
 				double Y = pt.getY();
 				minx = Math.min(minx, X);
-				miny = Math.min(miny, Y);
 				maxx = Math.max(maxx, X);
 				maxy = Math.max(maxy, Y);
 			}
@@ -513,7 +542,6 @@ public class LegendFactory {
 				path.lineTo(x + xPixels, y + h - yPixels);
 
 			}
-			path.lineTo(x + w, y);
 			path.lineTo(x + w, y + h);
 			path.lineTo(x, y + h);
 	        path.closePath();
@@ -521,7 +549,6 @@ public class LegendFactory {
 		else
 		{
 			minx = 0; 
-			miny = 10; 
 			maxx = 4;
 			maxy = 20;
 			path.moveTo(x, y + h);
@@ -550,7 +577,7 @@ public class LegendFactory {
 		group.addMember(trapezoid);		
 		group.setCanvas("background");
 		addTicks(x,y,w,h,minx, maxx, group, false);
-		addYTicks(x,y,w,h,0, miny, maxy, group);
+		addYTicks(x,y,w,h,0, maxy, group);
 		return group;
 
 	}	
@@ -594,22 +621,21 @@ public class LegendFactory {
 	{
 		float MARGIN = 2;
 		BoundaryRangeValues<Double> range = getFunctionRange(continFn);
-		BoundaryRangeValues<Double> rangeY = getFunctionRangeY(continFn);
 		double min = range.lesserValue;
 		double max = range.greaterValue;
-		double minY = rangeY.lesserValue;
-		double maxY = rangeY.greaterValue;
-		double widthY = maxY - minY;
+		List<Point2D> pts = getPoints(continFn);
 		double[] nodeSize = new double[5];
 		double total = 0;
+		double maxSize = 0;
 		for (int i=0; i < 5; i++)
 		{
-			nodeSize[i] = minY + (i * widthY / 4);
+			nodeSize[i] = interpolate(pts, min + (i * (max - min) / 4));
+			maxSize = Math.max(maxSize, nodeSize[i]);
 			total += nodeSize[i] + 6 * MARGIN;
 		}
 		
 		int w = inSize.width;  
-		int h = Math.max((int) nodeSize[4],inSize.height) + 30; 
+		int h = Math.max((int) maxSize,inSize.height) + 30; 
 		GroupAnnotation group = createGroupWithHeader( title,  x,  y,  (int) total,  h);
 		if (group == null) return null;
 //		addBorderBox(group, x, y, (int) total, h);
@@ -626,7 +652,7 @@ public class LegendFactory {
 		for (int i=0; i < 5; i++)
 		{
 			double val = min + (i * width / 4) ;
-			String s = String.format("%5.2f", val);
+			String s = formatValue(val, width, 2);
 			if (continFn.getMappingColumnName().toLowerCase().contains("degree"))		// HACK degree -> integer
 			{
 				s = "" + (int) Math.round(val);
@@ -677,8 +703,8 @@ public class LegendFactory {
 		
 
 		double v = 0;
-		double minimum = 1000000;
-		double maximum = -1000000;
+		double minimum = Double.MAX_VALUE;
+		double maximum = -Double.MAX_VALUE;
 		for (ContinuousMappingPoint<?, ?> pt : list)
 		{
 			Object o = pt.getValue();
@@ -860,7 +886,7 @@ public class LegendFactory {
 	
 			Map<String,String> tickLabels = new HashMap<String,String>();
 			double val = min + ((float) t / (TICKS-1)) * (max - min);
-			String formattedStr = String.format("%3.1f", val);
+			String formattedStr = formatValue(val, max - min, 1);
 			tickLabels.put("text", "" + formattedStr);
 			int strWidth = getStringWidth(formattedStr, labelFont);
 			int halfStringWidth = strWidth / 2;
@@ -880,7 +906,7 @@ public class LegendFactory {
 		}
 	}
 
-	private void addYTicks(int x, int y, int w, int h, double zero, double min, double max, GroupAnnotation group)
+	private void addYTicks(int x, int y, int w, int h, double zero, double max, GroupAnnotation group)
 	{
 		int TICKS = 2;
 		int TICKWIDTH = 10;
@@ -914,8 +940,8 @@ public class LegendFactory {
 			group.addMember(ticks[t]);
 	
 			Map<String,String> tickLabels = new HashMap<String,String>();
-			double val = min + t * (max - zero);
-			String formattedStr = String.format("%3.0f", val);
+			double val = zero + t * (max - zero);
+			String formattedStr = formatValue(val, max, 0);
 			tickLabels.put("text", "" + formattedStr);
 			int strWidth = getStringWidth(formattedStr, labelFont);
 //			int halfStringWidth = strWidth / 2;
